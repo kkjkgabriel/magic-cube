@@ -1,7 +1,8 @@
 let rankingPercentual = [];
 let rankingEvolucao = [];
 let listaSimulados = [];
-let modoAtual = 'percentual'; // 'percentual' | 'evolucao'
+let totalQuestoesMapeadas = 0;
+let modoAtual = 'percentual';
 
 const dEl = id => document.getElementById(id);
 const dEsc = v => String(v ?? '').replace(/[&<>"']/g, c => ({
@@ -20,6 +21,27 @@ async function buscarTodasRespostas() {
     const { data, error } = await db
       .from('respostas')
       .select('id,aluno_id,questao_id,resultado,dia,simulado')
+      .order('id', { ascending: true })
+      .range(inicio, inicio + tamanho - 1);
+
+    if (error) throw error;
+    const lote = data || [];
+    resultado.push(...lote);
+    if (lote.length < tamanho) break;
+    inicio += tamanho;
+  }
+  return resultado;
+}
+
+async function buscarTodasQuestoes() {
+  const tamanho = 1000;
+  let inicio = 0;
+  const resultado = [];
+
+  while (true) {
+    const { data, error } = await db
+      .from('questoes')
+      .select('id,simulado,dia')
       .order('id', { ascending: true })
       .range(inicio, inicio + tamanho - 1);
 
@@ -71,9 +93,9 @@ function renderPodio(lista) {
       <article class="podium-card top-${idx + 1}">
         <span class="podium-badge">${titulos[idx]}</span>
         <h3>${dEsc(aluno.nome)}</h3>
-        <div class="podium-score">${fmtPct(aluno.acertos, aluno.total)}</div>
+        <div class="podium-score">${fmtPct(aluno.acertos, totalQuestoesMapeadas)}</div>
         <div class="podium-meta">
-          <strong>${aluno.acertos}</strong> acertos em <strong>${aluno.total}</strong> questões (${aluno.provasFeitas} simulado${aluno.provasFeitas === 1 ? '' : 's'})
+          <strong>${aluno.acertos}</strong> acertos em <strong>${totalQuestoesMapeadas}</strong> questões mapeadas (${aluno.provasFeitas} simulado${aluno.provasFeitas === 1 ? '' : 's'})
         </div>
       </article>
     `).join('');
@@ -98,7 +120,7 @@ function renderCabecalho() {
       <th>Aluno</th>
       ${listaSimulados.map(s => `<th>${dEsc(s.nome)}</th>`).join('')}
       <th>Acertos Totais</th>
-      <th>Questões</th>
+      <th>Questões Mapeadas</th>
       <th>Aproveitamento Geral</th>
     `;
   } else {
@@ -131,8 +153,10 @@ function renderTabela(filtro = '') {
       const classeRank = x.posicao <= 3 ? `rank-${x.posicao}` : '';
       const colunasSimulados = listaSimulados.map(s => {
         const st = x.porSimulado[s.codigo];
-        if (!st || !st.total) return `<td><span style="opacity:.45">—</span></td>`;
-        return `<td>${st.acertos}/${st.total} <small style="opacity:.7">(${fmtPct(st.acertos, st.total)})</small></td>`;
+        const totalSimMapeado = s.totalQuestoes || 0;
+        if (!st || !st.respondidas) return `<td><span style="opacity:.45">—</span></td>`;
+        const denom = totalSimMapeado || st.respondidas;
+        return `<td>${st.acertos}/${denom} <small style="opacity:.7">(${fmtPct(st.acertos, denom)})</small></td>`;
       }).join('');
 
       return `
@@ -141,8 +165,8 @@ function renderTabela(filtro = '') {
           <td><strong>${dEsc(x.nome)}</strong></td>
           ${colunasSimulados}
           <td><strong>${x.acertos}</strong></td>
-          <td>${x.total}</td>
-          <td><strong style="color:#38bdf8">${fmtPct(x.acertos, x.total)}</strong></td>
+          <td>${totalQuestoesMapeadas}</td>
+          <td><strong style="color:#38bdf8">${fmtPct(x.acertos, totalQuestoesMapeadas)}</strong></td>
         </tr>
       `;
     }).join('');
@@ -163,7 +187,7 @@ function renderTabela(filtro = '') {
           <td>${fmtNum(x.pctInicial)}% <small style="opacity:.7">(${dEsc(x.simInicialNome)})</small></td>
           <td>${fmtNum(x.pctFinal)}% <small style="opacity:.7">(${dEsc(x.simFinalNome)})</small></td>
           <td><span class="${classeEvo}">${fmtEvo(x.evolucao)}</span></td>
-          <td><strong style="color:#38bdf8">${fmtPct(x.acertos, x.total)}</strong></td>
+          <td><strong style="color:#38bdf8">${fmtPct(x.acertos, totalQuestoesMapeadas)}</strong></td>
         </tr>
       `;
     }).join('');
@@ -177,7 +201,7 @@ function atualizarVisao() {
   if (modoAtual === 'percentual') {
     dEl('tituloCategoria').textContent = 'Maior aproveitamento geral';
     dEl('statusDestaques').textContent =
-      `${rankingPercentual.length} alunos avaliados em ${listaSimulados.length} simulado(s) • Ordenado do maior para o menor aproveitamento`;
+      `${rankingPercentual.length} alunos • Base de ${totalQuestoesMapeadas} questões mapeadas em ${listaSimulados.length} simulado(s)`;
     renderPodio(rankingPercentual);
   } else {
     dEl('tituloCategoria').textContent = 'Melhor evolução entre simulados';
@@ -189,7 +213,32 @@ function atualizarVisao() {
   renderTabela(filtro);
 }
 
+function configurarBotoes() {
+  const btnPct = dEl('btnMaiorPct');
+  const btnEvo = dEl('btnMelhorEvo');
+
+  if (btnPct) {
+    btnPct.onclick = () => {
+      modoAtual = 'percentual';
+      btnPct.classList.add('active');
+      if (btnEvo) btnEvo.classList.remove('active');
+      atualizarVisao();
+    };
+  }
+
+  if (btnEvo) {
+    btnEvo.onclick = () => {
+      modoAtual = 'evolucao';
+      btnEvo.classList.add('active');
+      if (btnPct) btnPct.classList.remove('active');
+      atualizarVisao();
+    };
+  }
+}
+
 async function init() {
+  configurarBotoes();
+
   try {
     const menuBtn = dEl('menuBtn');
     const sidebar = dEl('sidebar');
@@ -197,9 +246,10 @@ async function init() {
       menuBtn.addEventListener('click', () => sidebar.classList.toggle('open'));
     }
 
-    const [simRes, alunosRes, respostasRaw] = await Promise.all([
+    const [simRes, alunosRes, questoesRaw, respostasRaw] = await Promise.all([
       db.from('simulados').select('id,codigo,nome').order('id'),
       db.from('alunos').select('id,nome,presente_na_aba_alunos'),
+      buscarTodasQuestoes(),
       buscarTodasRespostas()
     ]);
 
@@ -207,7 +257,20 @@ async function init() {
       throw (simRes.error || alunosRes.error);
     }
 
-    listaSimulados = simRes.data || [];
+    const questoes = questoesRaw || [];
+    totalQuestoesMapeadas = questoes.length;
+
+    const contagemQuestoesPorSim = new Map();
+    questoes.forEach(q => {
+      if (!q.simulado) return;
+      contagemQuestoesPorSim.set(q.simulado, (contagemQuestoesPorSim.get(q.simulado) || 0) + 1);
+    });
+
+    listaSimulados = (simRes.data || []).map(s => ({
+      ...s,
+      totalQuestoes: contagemQuestoesPorSim.get(s.codigo) || 0
+    }));
+
     const mapaNomeSim = new Map(listaSimulados.map(s => [s.codigo, s.nome]));
     const alunosAtivos = (alunosRes.data || []).filter(a => a.presente_na_aba_alunos !== false);
     const mapaAlunos = new Map(alunosAtivos.map(a => [Number(a.id), a.nome]));
@@ -220,7 +283,7 @@ async function init() {
         id: Number(a.id),
         nome: a.nome,
         acertos: 0,
-        total: 0,
+        respondidas: 0,
         porSimulado: {}
       });
     });
@@ -230,27 +293,27 @@ async function init() {
       const item = agrupado.get(id);
       if (!item) return;
 
-      item.total += 1;
+      item.respondidas += 1;
       if (r.resultado === 'Acerto') item.acertos += 1;
 
       if (r.simulado) {
         if (!item.porSimulado[r.simulado]) {
-          item.porSimulado[r.simulado] = { acertos: 0, total: 0 };
+          item.porSimulado[r.simulado] = { acertos: 0, respondidas: 0 };
         }
-        item.porSimulado[r.simulado].total += 1;
+        item.porSimulado[r.simulado].respondidas += 1;
         if (r.resultado === 'Acerto') {
           item.porSimulado[r.simulado].acertos += 1;
         }
       }
     });
 
-    // 1) Ranking por maior percentual geral
+    // 1) Ranking por maior percentual geral com base no total de questões mapeadas
     const basePercentual = [...agrupado.values()]
-      .filter(x => x.total > 0)
+      .filter(x => x.respondidas > 0)
       .map(x => ({
         ...x,
-        percentual: (x.acertos / x.total) * 100,
-        provasFeitas: Object.values(x.porSimulado).filter(s => s.total > 0).length
+        percentual: totalQuestoesMapeadas ? (x.acertos / totalQuestoesMapeadas) * 100 : 0,
+        provasFeitas: Object.values(x.porSimulado).filter(s => s.respondidas > 0).length
       }))
       .sort((a, b) =>
         b.percentual - a.percentual ||
@@ -260,17 +323,22 @@ async function init() {
 
     rankingPercentual = atribuirPosicoes(basePercentual, x => x.percentual);
 
-    // 2) Ranking por melhor evolução (do primeiro simulado feito até o último simulado feito)
+    // 2) Ranking por melhor evolução (mantido pela lógica entre simulados feitos pelo aluno)
     const ordemCodigosSimulados = listaSimulados.map(s => s.codigo);
     const baseEvolucao = [...agrupado.values()]
       .map(x => {
         const feitos = ordemCodigosSimulados
-          .filter(cod => x.porSimulado[cod] && x.porSimulado[cod].total > 0)
-          .map(cod => ({
-            codigo: cod,
-            nome: mapaNomeSim.get(cod) || cod,
-            pct: (x.porSimulado[cod].acertos / x.porSimulado[cod].total) * 100
-          }));
+          .filter(cod => x.porSimulado[cod] && x.porSimulado[cod].respondidas > 0)
+          .map(cod => {
+            const st = x.porSimulado[cod];
+            const simInfo = listaSimulados.find(s => s.codigo === cod);
+            const denom = (simInfo && simInfo.totalQuestoes) ? simInfo.totalQuestoes : st.respondidas;
+            return {
+              codigo: cod,
+              nome: mapaNomeSim.get(cod) || cod,
+              pct: (st.acertos / denom) * 100
+            };
+          });
 
         if (feitos.length < 2) return null;
 
@@ -284,8 +352,7 @@ async function init() {
           pctInicial: primeiro.pct,
           simFinalNome: ultimo.nome,
           pctFinal: ultimo.pct,
-          evolucao,
-          percentualGeral: x.total ? (x.acertos / x.total) * 100 : 0
+          evolucao
         };
       })
       .filter(Boolean)
@@ -297,20 +364,7 @@ async function init() {
 
     rankingEvolucao = atribuirPosicoes(baseEvolucao, x => x.evolucao);
 
-    dEl('btnMaiorPct').addEventListener('click', () => {
-      modoAtual = 'percentual';
-      dEl('btnMaiorPct').classList.add('active');
-      dEl('btnMelhorEvo').classList.remove('active');
-      atualizarVisao();
-    });
-
-    dEl('btnMelhorEvo').addEventListener('click', () => {
-      modoAtual = 'evolucao';
-      dEl('btnMelhorEvo').classList.add('active');
-      dEl('btnMaiorPct').classList.remove('active');
-      atualizarVisao();
-    });
-
+    configurarBotoes();
     dEl('buscaDestaque').addEventListener('input', e => renderTabela(e.target.value));
 
     atualizarVisao();
