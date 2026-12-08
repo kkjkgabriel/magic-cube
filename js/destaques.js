@@ -1,8 +1,8 @@
 let classificacaoCompleta = [];
 let listaSimulados = [];
 
-const el = id => document.getElementById(id);
-const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({
+const dEl = id => document.getElementById(id);
+const dEsc = v => String(v ?? '').replace(/[&<>"']/g, c => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
 }[c]));
 const fmtPct = (a, t) => t ? ((a / t) * 100).toFixed(1).replace('.', ',') + '%' : '0,0%';
@@ -43,15 +43,15 @@ function deduplicar(rows) {
 function renderPodio(lista) {
   const top3 = lista.slice(0, 3);
   if (!top3.length) {
-    el('podioDestaques').innerHTML = '';
+    dEl('podioDestaques').innerHTML = '';
     return;
   }
 
   const titulos = ['🥇 1º Lugar', '🥈 2º Lugar', '🥉 3º Lugar'];
-  el('podioDestaques').innerHTML = top3.map((aluno, idx) => `
+  dEl('podioDestaques').innerHTML = top3.map((aluno, idx) => `
     <article class="podium-card top-${idx + 1}">
       <span class="podium-badge">${titulos[idx]}</span>
-      <h3>${esc(aluno.nome)}</h3>
+      <h3>${dEsc(aluno.nome)}</h3>
       <div class="podium-score">${fmtPct(aluno.acertos, aluno.total)}</div>
       <div class="podium-meta">
         <strong>${aluno.acertos}</strong> acertos em <strong>${aluno.total}</strong> questões (${aluno.provasFeitas} simulado${aluno.provasFeitas === 1 ? '' : 's'})
@@ -69,11 +69,11 @@ function renderTabela(filtro = '') {
   const colSpan = 5 + listaSimulados.length;
 
   if (!filtrados.length) {
-    el('tabelaDestaques').innerHTML = `<tr><td colspan="${colSpan}">Nenhum aluno encontrado com resultado registrado.</td></tr>`;
+    dEl('tabelaDestaques').innerHTML = `<tr><td colspan="${colSpan}">Nenhum aluno encontrado com resultado registrado.</td></tr>`;
     return;
   }
 
-  el('tabelaDestaques').innerHTML = filtrados.map(x => {
+  dEl('tabelaDestaques').innerHTML = filtrados.map(x => {
     const classeRank = x.posicao <= 3 ? `rank-${x.posicao}` : '';
     const colunasSimulados = listaSimulados.map(s => {
       const st = x.porSimulado[s.codigo];
@@ -84,7 +84,7 @@ function renderTabela(filtro = '') {
     return `
       <tr>
         <td><span class="rank-pill ${classeRank}">${x.posicao}º</span></td>
-        <td><strong>${esc(x.nome)}</strong></td>
+        <td><strong>${dEsc(x.nome)}</strong></td>
         ${colunasSimulados}
         <td><strong>${x.acertos}</strong></td>
         <td>${x.total}</td>
@@ -96,8 +96,8 @@ function renderTabela(filtro = '') {
 
 async function init() {
   try {
-    const menuBtn = el('menuBtn');
-    const sidebar = el('sidebar');
+    const menuBtn = dEl('menuBtn');
+    const sidebar = dEl('sidebar');
     if (menuBtn && sidebar) {
       menuBtn.addEventListener('click', () => sidebar.classList.toggle('open'));
     }
@@ -116,11 +116,10 @@ async function init() {
     const alunosAtivos = (alunosRes.data || []).filter(a => a.presente_na_aba_alunos !== false);
     const mapaAlunos = new Map(alunosAtivos.map(a => [Number(a.id), a.nome]));
 
-    // Monta cabeçalho dinâmico com cada simulado
-    el('cabecalhoTabela').innerHTML = `
+    dEl('cabecalhoTabela').innerHTML = `
       <th>Posição</th>
       <th>Aluno</th>
-      ${listaSimulados.map(s => `<th>${esc(s.nome)}</th>`).join('')}
+      ${listaSimulados.map(s => `<th>${dEsc(s.nome)}</th>`).join('')}
       <th>Acertos Totais</th>
       <th>Questões</th>
       <th>Aproveitamento Geral</th>
@@ -159,7 +158,6 @@ async function init() {
       }
     });
 
-    // Filtra quem fez pelo menos 1 questão e ordena do MAIOR para o MENOR aproveitamento
     const ordenados = [...agrupado.values()]
       .filter(x => x.total > 0)
       .map(x => ({
@@ -173,7 +171,6 @@ async function init() {
         a.nome.localeCompare(b.nome)
       );
 
-    // Atribui posições (respeitando empate exato)
     let posAtual = 0;
     let ultimoPct = null;
     classificacaoCompleta = ordenados.map((item, index) => {
@@ -183,17 +180,17 @@ async function init() {
       return { ...item, posicao: posAtual };
     });
 
-    el('statusDestaques').textContent =
+    dEl('statusDestaques').textContent =
       `${classificacaoCompleta.length} alunos avaliados em ${listaSimulados.length} simulado(s) • Ordenado do maior para o menor aproveitamento`;
 
     renderPodio(classificacaoCompleta);
     renderTabela();
 
-    el('buscaDestaque').addEventListener('input', e => renderTabela(e.target.value));
+    dEl('buscaDestaque').addEventListener('input', e => renderTabela(e.target.value));
   } catch (err) {
     console.error(err);
-    el('statusDestaques').textContent = 'Erro ao carregar os dados do Supabase.';
-    el('tabelaDestaques').innerHTML = '<tr><td colspan="5">Não foi possível carregar o Quadro de Honra.</td></tr>';
+    dEl('statusDestaques').textContent = 'Erro ao carregar os dados do Supabase.';
+    dEl('tabelaDestaques').innerHTML = '<tr><td colspan="5">Não foi possível carregar o Quadro de Honra.</td></tr>';
   }
 }
 
